@@ -11,6 +11,24 @@ from ai_assistant import answer_placement_question
 
 
 # ----------------------------------
+# HELPER FUNCTION
+# ----------------------------------
+
+def get_numeric_value(value, default=0.0):
+
+    if isinstance(value, pd.DataFrame):
+        value = value.iloc[0, 0] if not value.empty else default
+
+    elif isinstance(value, pd.Series):
+        value = value.iloc[0] if not value.empty else default
+
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+# ----------------------------------
 # CONFIGURATION
 # ----------------------------------
 
@@ -57,10 +75,14 @@ try:
 
 except Exception as e:
     st.error(f"Unable to load dataset: {e}")
+    st.exception(e)
     st.stop()
 
 
-# Check required columns
+# ----------------------------------
+# REQUIRED COLUMNS
+# ----------------------------------
+
 required_columns = [
     "student_id",
     "student_name",
@@ -79,13 +101,17 @@ if missing_columns:
 st.success("Dataset uploaded successfully!")
 
 
-# Convert important columns into numeric values
+# ----------------------------------
+# DATA TYPE CONVERSION
+# ----------------------------------
+
 df["placed"] = pd.to_numeric(
     df["placed"],
     errors="coerce"
 ).fillna(0).astype(int)
 
 if "salary_lpa" in df.columns:
+
     df["salary_lpa"] = pd.to_numeric(
         df["salary_lpa"],
         errors="coerce"
@@ -115,20 +141,11 @@ placement_percentage = (
     if total_students else 0
 )
 
-col1.metric(
-    "Total Students",
-    total_students
-)
+col1.metric("Total Students", total_students)
 
-col2.metric(
-    "Placed Students",
-    placed_students
-)
+col2.metric("Placed Students", placed_students)
 
-col3.metric(
-    "Not Placed Students",
-    not_placed_students
-)
+col3.metric("Not Placed Students", not_placed_students)
 
 col4.metric(
     "Placement Rate",
@@ -146,10 +163,7 @@ st.dataframe(
 
 st.write("Dataset Shape:", df.shape)
 
-st.write(
-    "Dataset Columns:",
-    list(df.columns)
-)
+st.write("Dataset Columns:", list(df.columns))
 
 
 # Missing value information
@@ -157,13 +171,19 @@ with st.expander("View Dataset Information"):
 
     st.write("Missing Values")
 
+    missing_df = (
+        df.isnull()
+        .sum()
+        .reset_index()
+    )
+
+    missing_df.columns = [
+        "Column",
+        "Missing Values"
+    ]
+
     st.dataframe(
-        df.isnull().sum().reset_index().rename(
-            columns={
-                "index": "Column",
-                0: "Missing Values"
-            }
-        ),
+        missing_df,
         width="stretch"
     )
 
@@ -184,44 +204,59 @@ try:
 
     c1, c2, c3, c4 = st.columns(4)
 
+    total_sql = get_numeric_value(
+        overall.get("total_students"),
+        total_students
+    )
+
+    placed_sql = get_numeric_value(
+        overall.get("placed_students"),
+        placed_students
+    )
+
+    not_placed_sql = get_numeric_value(
+        overall.get("not_placed_students"),
+        not_placed_students
+    )
+
+    percentage_sql = get_numeric_value(
+        overall.get("placement_percentage"),
+        placement_percentage
+    )
+
     c1.metric(
         "Total Students",
-        overall.get(
-            "total_students",
-            total_students
-        )
+        int(total_sql)
     )
 
     c2.metric(
         "Placed Students",
-        overall.get(
-            "placed_students",
-            placed_students
-        )
+        int(placed_sql)
     )
 
     c3.metric(
         "Not Placed",
-        overall.get(
-            "not_placed_students",
-            not_placed_students
-        )
+        int(not_placed_sql)
     )
 
     c4.metric(
         "Placement Percentage",
-        f"{overall.get('placement_percentage', placement_percentage):.2f}%"
+        f"{percentage_sql:.2f}%"
     )
 
 
-    # Salary analysis
+    # ----------------------------------
+    # AVERAGE SALARY
+    # ----------------------------------
+
     salary_results = sql_results.get("salary", {})
 
-    average_salary = salary_results.get(
-        "average_salary_lpa"
+    average_salary = get_numeric_value(
+        salary_results.get("average_salary_lpa"),
+        0.0
     )
 
-    if average_salary is not None:
+    if average_salary > 0:
 
         st.metric(
             "Average Salary of Placed Students",
@@ -229,7 +264,10 @@ try:
         )
 
 
-    # Branch analysis
+    # ----------------------------------
+    # PLACEMENT BY BRANCH
+    # ----------------------------------
+
     if "branch" in sql_results:
 
         st.subheader("Placement by Branch")
@@ -265,7 +303,10 @@ try:
                 )
 
 
-    # College tier analysis
+    # ----------------------------------
+    # PLACEMENT BY COLLEGE TIER
+    # ----------------------------------
+
     if "college_tier" in sql_results:
 
         st.subheader("Placement by College Tier")
@@ -297,7 +338,10 @@ try:
                 )
 
 
-    # CGPA analysis
+    # ----------------------------------
+    # PLACEMENT BY CGPA
+    # ----------------------------------
+
     if "cgpa" in sql_results:
 
         st.subheader("Placement by CGPA")
@@ -329,7 +373,10 @@ try:
                 )
 
 
-    # Internship analysis
+    # ----------------------------------
+    # PLACEMENT BY INTERNSHIPS
+    # ----------------------------------
+
     if "internships" in sql_results:
 
         st.subheader("Placement by Internships")
@@ -344,7 +391,10 @@ try:
             )
 
 
-    # Skill analysis
+    # ----------------------------------
+    # SKILL ANALYSIS
+    # ----------------------------------
+
     for skill in ["python_skill", "dsa_skill"]:
 
         if skill in sql_results:
@@ -363,14 +413,20 @@ try:
                 )
 
 
-    # Salary by branch
+    # ----------------------------------
+    # AVERAGE SALARY BY BRANCH
+    # ----------------------------------
+
     if "salary_by_branch" in sql_results:
 
         st.subheader("Average Salary by Branch")
 
         salary_branch_df = sql_results["salary_by_branch"]
 
-        if isinstance(salary_branch_df, pd.DataFrame) and not salary_branch_df.empty:
+        if (
+            isinstance(salary_branch_df, pd.DataFrame)
+            and not salary_branch_df.empty
+        ):
 
             st.dataframe(
                 salary_branch_df,
@@ -381,6 +437,8 @@ try:
 except Exception as e:
 
     st.error(f"SQL analysis error: {e}")
+
+    st.exception(e)
 
 
 # ----------------------------------
@@ -438,9 +496,7 @@ if st.button("Train Placement Prediction Model"):
 
         except Exception as e:
 
-            st.error(
-                f"Machine learning error: {e}"
-            )
+            st.error(f"Machine learning error: {e}")
 
 
 # Display model results
@@ -452,9 +508,11 @@ if "ml_results" in st.session_state:
 
     if accuracy is not None:
 
+        accuracy_value = get_numeric_value(accuracy)
+
         st.metric(
             "Model Accuracy",
-            f"{accuracy * 100:.2f}%"
+            f"{accuracy_value * 100:.2f}%"
         )
 
 
@@ -565,25 +623,20 @@ if search_value.strip():
 
                 else:
 
-                    student_data = (
-                        search_results.iloc[0].to_dict()
-                    )
+                    student_data = search_results.iloc[0].to_dict()
 
                     with st.spinner("Generating student analysis..."):
 
                         try:
 
-                            analysis = analyse_student(
-                                student_data
-                            )
+                            analysis = analyse_student(student_data)
 
                             st.markdown(analysis)
 
                         except Exception as e:
 
-                            st.error(
-                                f"AI analysis error: {e}"
-                            )
+                            st.error(f"AI analysis error: {e}")
+
 
         else:
 
@@ -591,9 +644,7 @@ if search_value.strip():
 
     except Exception as e:
 
-        st.error(
-            f"Student search error: {e}"
-        )
+        st.error(f"Student search error: {e}")
 
 
 # ----------------------------------
@@ -626,9 +677,7 @@ else:
 
         with st.chat_message(message["role"]):
 
-            st.markdown(
-                message["content"]
-            )
+            st.markdown(message["content"])
 
 
     question = st.chat_input(
