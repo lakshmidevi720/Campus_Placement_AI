@@ -1,3 +1,4 @@
+
 import pandas as pd
 import sqlite3
 
@@ -11,21 +12,27 @@ def run_sql_analysis(df):
     results = {}
 
     # 1. Overall Placement Statistics
-    results["overall"] = pd.read_sql_query("""
+    overall = pd.read_sql_query("""
         SELECT
             COUNT(*) AS total_students,
             SUM(placed) AS placed_students,
             COUNT(*) - SUM(placed) AS not_placed_students,
-            ROUND(100.0 * SUM(placed) / COUNT(*), 2) AS placement_percentage
+            ROUND(100.0 * SUM(placed) / COUNT(*), 2)
+                AS placement_percentage
         FROM placements
     """, conn)
 
+    results["overall"] = overall.iloc[0].to_dict()
+
     # 2. Average Salary of Placed Students
-    results["salary"] = pd.read_sql_query("""
-        SELECT ROUND(AVG(salary_lpa), 2) AS average_salary_lpa
+    salary = pd.read_sql_query("""
+        SELECT
+            ROUND(AVG(salary_lpa), 2) AS average_salary_lpa
         FROM placements
         WHERE placed = 1 AND salary_lpa > 0
     """, conn)
+
+    results["salary"] = salary.iloc[0].to_dict()
 
     # 3. Placement by Branch
     results["branch"] = pd.read_sql_query("""
@@ -33,7 +40,8 @@ def run_sql_analysis(df):
             branch,
             COUNT(*) AS total_students,
             SUM(placed) AS placed_students,
-            ROUND(100.0 * SUM(placed) / COUNT(*), 2) AS placement_percentage
+            ROUND(100.0 * SUM(placed) / COUNT(*), 2)
+                AS placement_percentage
         FROM placements
         GROUP BY branch
         ORDER BY placement_percentage DESC
@@ -45,7 +53,8 @@ def run_sql_analysis(df):
             college_tier,
             COUNT(*) AS total_students,
             SUM(placed) AS placed_students,
-            ROUND(100.0 * SUM(placed) / COUNT(*), 2) AS placement_percentage
+            ROUND(100.0 * SUM(placed) / COUNT(*), 2)
+                AS placement_percentage
         FROM placements
         GROUP BY college_tier
         ORDER BY college_tier
@@ -63,7 +72,8 @@ def run_sql_analysis(df):
             END AS cgpa_range,
             COUNT(*) AS total_students,
             SUM(placed) AS placed_students,
-            ROUND(100.0 * SUM(placed) / COUNT(*), 2) AS placement_percentage
+            ROUND(100.0 * SUM(placed) / COUNT(*), 2)
+                AS placement_percentage
         FROM placements
         GROUP BY cgpa_range
     """, conn)
@@ -74,7 +84,8 @@ def run_sql_analysis(df):
             internships,
             COUNT(*) AS total_students,
             SUM(placed) AS placed_students,
-            ROUND(100.0 * SUM(placed) / COUNT(*), 2) AS placement_percentage
+            ROUND(100.0 * SUM(placed) / COUNT(*), 2)
+                AS placement_percentage
         FROM placements
         GROUP BY internships
         ORDER BY internships
@@ -86,7 +97,8 @@ def run_sql_analysis(df):
             python_skill,
             COUNT(*) AS total_students,
             SUM(placed) AS placed_students,
-            ROUND(100.0 * SUM(placed) / COUNT(*), 2) AS placement_percentage
+            ROUND(100.0 * SUM(placed) / COUNT(*), 2)
+                AS placement_percentage
         FROM placements
         GROUP BY python_skill
         ORDER BY python_skill
@@ -98,10 +110,11 @@ def run_sql_analysis(df):
             dsa_skill,
             COUNT(*) AS total_students,
             SUM(placed) AS placed_students,
-            ROUND(100.0 * SUM(placed) / COUNT(*), 2) AS placement_percentage
+            ROUND(100.0 * SUM(placed) / COUNT(*), 2)
+                AS placement_percentage
         FROM placements
         GROUP BY dsa_skill
-        ORDER BY dsa_skill
+        ORDER BY placement_percentage DESC
     """, conn)
 
     # 9. Average Salary by Branch

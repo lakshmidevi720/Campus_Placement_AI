@@ -1,0 +1,19 @@
+# Streamlit configuration and secrets
+.streamlit/
+secrets.toml
+
+# Environment variables
+.env
+.env.*
+
+# Dataset files
+*.csv
+*.xlsx
+*.xls
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Temporary files
+.DS_Store

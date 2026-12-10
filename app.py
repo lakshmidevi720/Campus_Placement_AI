@@ -7,308 +7,688 @@ from data_processor import load_dataset, search_student
 from sql_analysis import run_sql_analysis
 from ml_model import train_placement_model
 from agents import analyse_student
+from ai_assistant import answer_placement_question
 
+
+# ----------------------------------
+# CONFIGURATION
+# ----------------------------------
+
+USE_OLLAMA = st.secrets.get("USE_OLLAMA", True)
 
 st.set_page_config(
-    page_title="Campus Placement Analytics",
+    page_title="Campus Placement Data Analytics",
     page_icon="🎓",
     layout="wide"
 )
 
 
-# -------------------------------
-# LOAD DATASET
-# -------------------------------
+# ----------------------------------
+# PAGE TITLE
+# ----------------------------------
 
 st.title("🎓 Campus Placement Data Analytics")
-st.caption("SQL Analysis | Machine Learning | AI-Based Student Analysis")
 
-st.sidebar.header("Dataset")
+st.write(
+    "Analyse student placement data, explore important factors, "
+    "predict placement and ask questions using AI."
+)
 
-uploaded_file = st.sidebar.file_uploader(
-    "Upload placement dataset (CSV or Excel)",
+st.divider()
+
+
+# ----------------------------------
+# DATASET UPLOAD
+# ----------------------------------
+
+st.header("Upload Placement Dataset")
+
+uploaded_file = st.file_uploader(
+    "Upload your CSV or Excel file",
     type=["csv", "xlsx", "xls"]
 )
 
-try:
-    if uploaded_file is not None:
-        df = load_dataset(uploaded_file)
-    else:
-        df = load_dataset("initial.csv")
+if uploaded_file is None:
+    st.info("Please upload your placement dataset to continue.")
+    st.stop()
 
-    st.sidebar.success("Dataset loaded successfully")
+try:
+    df = load_dataset(uploaded_file)
 
 except Exception as e:
     st.error(f"Unable to load dataset: {e}")
-    st.info("Make sure initial.csv is inside your project folder.")
     st.stop()
 
 
+# Check required columns
 required_columns = [
-    "student_id", "student_name", "placed",
-    "branch", "cgpa", "salary_lpa"
+    "student_id",
+    "student_name",
+    "placed"
 ]
 
 missing_columns = [
-    col for col in required_columns if col not in df.columns
+    col for col in required_columns
+    if col not in df.columns
 ]
 
 if missing_columns:
     st.error(f"Missing required columns: {missing_columns}")
     st.stop()
 
+st.success("Dataset uploaded successfully!")
 
-# -------------------------------
-# DATASET OVERVIEW
-# -------------------------------
+
+# Convert important columns into numeric values
+df["placed"] = pd.to_numeric(
+    df["placed"],
+    errors="coerce"
+).fillna(0).astype(int)
+
+if "salary_lpa" in df.columns:
+    df["salary_lpa"] = pd.to_numeric(
+        df["salary_lpa"],
+        errors="coerce"
+    )
+
+
+# ----------------------------------
+# 1. DATASET OVERVIEW
+# ----------------------------------
 
 st.header("1. Dataset Overview")
 
-total_students = len(df)
-placed_students = int((df["placed"] == 1).sum())
-not_placed_students = int((df["placed"] == 0).sum())
+col1, col2, col3, col4 = st.columns(4)
 
-placement_rate = (
+total_students = len(df)
+
+placed_students = int(
+    (df["placed"] == 1).sum()
+)
+
+not_placed_students = (
+    total_students - placed_students
+)
+
+placement_percentage = (
     placed_students / total_students * 100
     if total_students else 0
 )
 
-col1, col2, col3, col4 = st.columns(4)
+col1.metric(
+    "Total Students",
+    total_students
+)
 
-col1.metric("Total Students", f"{total_students:,}")
-col2.metric("Placed Students", f"{placed_students:,}")
-col3.metric("Not Placed Students", f"{not_placed_students:,}")
-col4.metric("Placement Rate", f"{placement_rate:.2f}%")
+col2.metric(
+    "Placed Students",
+    placed_students
+)
 
-with st.expander("View Dataset"):
-    st.dataframe(df, width="stretch")
+col3.metric(
+    "Not Placed Students",
+    not_placed_students
+)
 
-with st.expander("Dataset Information"):
-    st.write("Number of rows:", df.shape[0])
-    st.write("Number of columns:", df.shape[1])
-    st.write("Column names:", df.columns.tolist())
+col4.metric(
+    "Placement Rate",
+    f"{placement_percentage:.2f}%"
+)
 
 
-# -------------------------------
-# SQL ANALYSIS
-# -------------------------------
+# Dataset preview
+st.subheader("Dataset Preview")
+
+st.dataframe(
+    df.head(10),
+    width="stretch"
+)
+
+st.write("Dataset Shape:", df.shape)
+
+st.write(
+    "Dataset Columns:",
+    list(df.columns)
+)
+
+
+# Missing value information
+with st.expander("View Dataset Information"):
+
+    st.write("Missing Values")
+
+    st.dataframe(
+        df.isnull().sum().reset_index().rename(
+            columns={
+                "index": "Column",
+                0: "Missing Values"
+            }
+        ),
+        width="stretch"
+    )
+
+
+# ----------------------------------
+# 2. SQL PLACEMENT ANALYSIS
+# ----------------------------------
 
 st.header("2. SQL Placement Analysis")
 
 try:
+
     sql_results = run_sql_analysis(df)
 
-    st.subheader("Overall Placement Statistics")
-    st.dataframe(sql_results["overall"], width="stretch")
+    st.subheader("Overall Placement Analysis")
 
-    st.subheader("Average Salary of Placed Students")
-    st.dataframe(sql_results["salary"], width="stretch")
+    overall = sql_results.get("overall", {})
 
-    salary_value = sql_results["salary"].iloc[0, 0]
+    c1, c2, c3, c4 = st.columns(4)
 
-    if pd.notna(salary_value):
-        st.metric("Average Salary", f"{salary_value:.2f} LPA")
-
-    st.subheader("Placement by Branch")
-    st.dataframe(sql_results["branch"], width="stretch")
-
-    branch_fig = px.bar(
-        sql_results["branch"],
-        x="branch",
-        y="placement_percentage",
-        title="Placement Percentage by Branch",
-        text="placement_percentage"
+    c1.metric(
+        "Total Students",
+        overall.get(
+            "total_students",
+            total_students
+        )
     )
-    st.plotly_chart(branch_fig, width="stretch")
 
-    st.subheader("Placement by College Tier")
-    st.dataframe(sql_results["college_tier"], width="stretch")
-
-    tier_fig = px.bar(
-        sql_results["college_tier"],
-        x="college_tier",
-        y="placement_percentage",
-        title="Placement Percentage by College Tier",
-        text="placement_percentage"
+    c2.metric(
+        "Placed Students",
+        overall.get(
+            "placed_students",
+            placed_students
+        )
     )
-    st.plotly_chart(tier_fig, width="stretch")
 
-    st.subheader("Placement by CGPA Range")
-    st.dataframe(sql_results["cgpa"], width="stretch")
-
-    cgpa_fig = px.bar(
-        sql_results["cgpa"],
-        x="cgpa_range",
-        y="placement_percentage",
-        title="Placement Percentage by CGPA",
-        text="placement_percentage"
+    c3.metric(
+        "Not Placed",
+        overall.get(
+            "not_placed_students",
+            not_placed_students
+        )
     )
-    st.plotly_chart(cgpa_fig, width="stretch")
 
-    st.subheader("Placement by Internship Experience")
-    st.dataframe(sql_results["internships"], width="stretch")
-
-    internship_fig = px.bar(
-        sql_results["internships"],
-        x="internships",
-        y="placement_percentage",
-        title="Placement Percentage by Internships",
-        text="placement_percentage"
+    c4.metric(
+        "Placement Percentage",
+        f"{overall.get('placement_percentage', placement_percentage):.2f}%"
     )
-    st.plotly_chart(internship_fig, width="stretch")
 
-    st.subheader("Placement by Python Skill")
-    st.dataframe(sql_results["python_skill"], width="stretch")
 
-    st.subheader("Placement by DSA Skill")
-    st.dataframe(sql_results["dsa_skill"], width="stretch")
+    # Salary analysis
+    salary_results = sql_results.get("salary", {})
 
-    st.subheader("Average Salary by Branch")
-    st.dataframe(sql_results["salary_by_branch"], width="stretch")
-
-    salary_fig = px.bar(
-        sql_results["salary_by_branch"],
-        x="branch",
-        y="average_salary_lpa",
-        title="Average Salary by Branch",
-        text="average_salary_lpa"
+    average_salary = salary_results.get(
+        "average_salary_lpa"
     )
-    st.plotly_chart(salary_fig, width="stretch")
+
+    if average_salary is not None:
+
+        st.metric(
+            "Average Salary of Placed Students",
+            f"{average_salary:.2f} LPA"
+        )
+
+
+    # Branch analysis
+    if "branch" in sql_results:
+
+        st.subheader("Placement by Branch")
+
+        branch_df = sql_results["branch"]
+
+        if isinstance(branch_df, pd.DataFrame) and not branch_df.empty:
+
+            st.dataframe(
+                branch_df,
+                width="stretch"
+            )
+
+            if (
+                "branch" in branch_df.columns
+                and "placement_percentage" in branch_df.columns
+            ):
+
+                fig = px.bar(
+                    branch_df,
+                    x="branch",
+                    y="placement_percentage",
+                    title="Placement Percentage by Branch",
+                    labels={
+                        "branch": "Branch",
+                        "placement_percentage": "Placement Percentage (%)"
+                    }
+                )
+
+                st.plotly_chart(
+                    fig,
+                    width="stretch"
+                )
+
+
+    # College tier analysis
+    if "college_tier" in sql_results:
+
+        st.subheader("Placement by College Tier")
+
+        tier_df = sql_results["college_tier"]
+
+        if isinstance(tier_df, pd.DataFrame) and not tier_df.empty:
+
+            st.dataframe(
+                tier_df,
+                width="stretch"
+            )
+
+            if (
+                "college_tier" in tier_df.columns
+                and "placement_percentage" in tier_df.columns
+            ):
+
+                fig = px.bar(
+                    tier_df,
+                    x="college_tier",
+                    y="placement_percentage",
+                    title="Placement Percentage by College Tier"
+                )
+
+                st.plotly_chart(
+                    fig,
+                    width="stretch"
+                )
+
+
+    # CGPA analysis
+    if "cgpa" in sql_results:
+
+        st.subheader("Placement by CGPA")
+
+        cgpa_df = sql_results["cgpa"]
+
+        if isinstance(cgpa_df, pd.DataFrame) and not cgpa_df.empty:
+
+            st.dataframe(
+                cgpa_df,
+                width="stretch"
+            )
+
+            if (
+                "cgpa_range" in cgpa_df.columns
+                and "placement_percentage" in cgpa_df.columns
+            ):
+
+                fig = px.bar(
+                    cgpa_df,
+                    x="cgpa_range",
+                    y="placement_percentage",
+                    title="Placement Percentage by CGPA Range"
+                )
+
+                st.plotly_chart(
+                    fig,
+                    width="stretch"
+                )
+
+
+    # Internship analysis
+    if "internships" in sql_results:
+
+        st.subheader("Placement by Internships")
+
+        internship_df = sql_results["internships"]
+
+        if isinstance(internship_df, pd.DataFrame) and not internship_df.empty:
+
+            st.dataframe(
+                internship_df,
+                width="stretch"
+            )
+
+
+    # Skill analysis
+    for skill in ["python_skill", "dsa_skill"]:
+
+        if skill in sql_results:
+
+            st.subheader(
+                f"Placement by {skill.replace('_', ' ').title()}"
+            )
+
+            skill_df = sql_results[skill]
+
+            if isinstance(skill_df, pd.DataFrame) and not skill_df.empty:
+
+                st.dataframe(
+                    skill_df,
+                    width="stretch"
+                )
+
+
+    # Salary by branch
+    if "salary_by_branch" in sql_results:
+
+        st.subheader("Average Salary by Branch")
+
+        salary_branch_df = sql_results["salary_by_branch"]
+
+        if isinstance(salary_branch_df, pd.DataFrame) and not salary_branch_df.empty:
+
+            st.dataframe(
+                salary_branch_df,
+                width="stretch"
+            )
+
 
 except Exception as e:
+
     st.error(f"SQL analysis error: {e}")
 
 
-# -------------------------------
-# PLACEMENT VISUALIZATION
-# -------------------------------
+# ----------------------------------
+# 3. PLACEMENT DISTRIBUTION
+# ----------------------------------
 
 st.header("3. Placement Distribution")
 
-status_data = pd.DataFrame({
-    "Placement Status": ["Placed", "Not Placed"],
-    "Students": [placed_students, not_placed_students]
-})
+placement_counts = (
+    df["placed"]
+    .map({
+        1: "Placed",
+        0: "Not Placed"
+    })
+    .value_counts()
+    .reset_index()
+)
 
-pie_fig = px.pie(
-    status_data,
+placement_counts.columns = [
+    "Placement Status",
+    "Number of Students"
+]
+
+fig = px.pie(
+    placement_counts,
     names="Placement Status",
-    values="Students",
-    title="Overall Placement Distribution",
+    values="Number of Students",
+    title="Placed vs Not Placed Students",
     hole=0.4
 )
 
-st.plotly_chart(pie_fig, width="stretch")
+st.plotly_chart(
+    fig,
+    width="stretch"
+)
 
 
-# -------------------------------
-# MACHINE LEARNING
-# -------------------------------
+# ----------------------------------
+# 4. MACHINE LEARNING PLACEMENT
+# ----------------------------------
 
 st.header("4. Machine Learning Placement Prediction")
 
-try:
-    with st.spinner("Training placement prediction model..."):
-        ml_result = train_placement_model(df)
+if st.button("Train Placement Prediction Model"):
 
-    accuracy = ml_result["accuracy"]
+    with st.spinner("Training the machine learning model..."):
 
-    st.metric("Model Accuracy", f"{accuracy * 100:.2f}%")
+        try:
 
-    st.subheader("Confusion Matrix")
+            ml_results = train_placement_model(df)
 
-    matrix = pd.DataFrame(
-        ml_result["confusion_matrix"],
-        index=["Actual Not Placed", "Actual Placed"],
-        columns=["Predicted Not Placed", "Predicted Placed"]
-    )
+            st.session_state["ml_results"] = ml_results
 
-    st.dataframe(matrix, width="stretch")
+            st.success("Model trained successfully!")
 
-    st.subheader("Classification Report")
+        except Exception as e:
 
-    report_df = pd.DataFrame(
-        ml_result["classification_report"]
-    ).transpose()
+            st.error(
+                f"Machine learning error: {e}"
+            )
 
-    st.dataframe(report_df, width="stretch")
+
+# Display model results
+if "ml_results" in st.session_state:
+
+    ml_results = st.session_state["ml_results"]
+
+    accuracy = ml_results.get("accuracy")
+
+    if accuracy is not None:
+
+        st.metric(
+            "Model Accuracy",
+            f"{accuracy * 100:.2f}%"
+        )
+
+
+    # Confusion matrix
+    if "confusion_matrix" in ml_results:
+
+        st.subheader("Confusion Matrix")
+
+        cm = ml_results["confusion_matrix"]
+
+        cm_df = pd.DataFrame(
+            cm,
+            index=[
+                "Actual Not Placed",
+                "Actual Placed"
+            ],
+            columns=[
+                "Predicted Not Placed",
+                "Predicted Placed"
+            ]
+        )
+
+        st.dataframe(
+            cm_df,
+            width="stretch"
+        )
+
+        fig = px.imshow(
+            cm_df,
+            text_auto=True,
+            title="Placement Prediction Confusion Matrix",
+            labels={
+                "x": "Predicted",
+                "y": "Actual",
+                "color": "Students"
+            }
+        )
+
+        st.plotly_chart(
+            fig,
+            width="stretch"
+        )
+
+
+    # Classification report
+    if "classification_report" in ml_results:
+
+        st.subheader("Classification Report")
+
+        st.text(
+            ml_results["classification_report"]
+        )
+
 
     st.caption(
-        "The model uses academic, skill and experience information. "
-        "Salary and post-placement details are excluded from prediction."
+        "Accuracy is measured on the test split and does not guarantee "
+        "the same performance on new student data."
     )
 
-except Exception as e:
-    st.error(f"Machine learning error: {e}")
 
-
-# -------------------------------
-# STUDENT SEARCH
-# -------------------------------
+# ----------------------------------
+# 5. SEARCH STUDENT
+# ----------------------------------
 
 st.header("5. Search Student")
 
 search_value = st.text_input(
-    "Enter student name or student ID"
+    "Enter Student Name or Student ID"
 )
 
 if search_value.strip():
 
-    matched_students = search_student(df, search_value.strip())
+    try:
 
-    if not matched_students.empty:
-
-        st.success(
-            f"{len(matched_students)} matching student record(s) found."
+        search_results = search_student(
+            df,
+            search_value.strip()
         )
 
-        st.dataframe(matched_students, width="stretch")
+        if not search_results.empty:
 
-        selected_index = st.selectbox(
-            "Select a student for detailed analysis",
-            matched_students.index,
-            format_func=lambda i: (
-                f"{matched_students.loc[i, 'student_name']} "
-                f"({matched_students.loc[i, 'student_id']})"
+            st.success(
+                f"{len(search_results)} matching record(s) found."
             )
+
+            st.dataframe(
+                search_results,
+                width="stretch"
+            )
+
+            st.subheader("AI Student Placement Analysis")
+
+            if st.button("Generate AI Student Report"):
+
+                if not USE_OLLAMA:
+
+                    st.info(
+                        "AI Student Report is available in the local version. "
+                        "The online version does not have an AI model connected."
+                    )
+
+                elif len(search_results) > 1:
+
+                    st.warning(
+                        "More than one student matched. Refine your search "
+                        "to select one student."
+                    )
+
+                else:
+
+                    student_data = (
+                        search_results.iloc[0].to_dict()
+                    )
+
+                    with st.spinner("Generating student analysis..."):
+
+                        try:
+
+                            analysis = analyse_student(
+                                student_data
+                            )
+
+                            st.markdown(analysis)
+
+                        except Exception as e:
+
+                            st.error(
+                                f"AI analysis error: {e}"
+                            )
+
+        else:
+
+            st.warning("No matching student found.")
+
+    except Exception as e:
+
+        st.error(
+            f"Student search error: {e}"
         )
 
-        selected_student = matched_students.loc[selected_index]
 
-        st.subheader("Selected Student Profile")
+# ----------------------------------
+# 6. CAMPUS PLACEMENT AI ASSISTANT
+# ----------------------------------
 
-        profile = selected_student.to_frame(
-            name="Student Details"
+st.header("6. Campus Placement AI Assistant")
+
+st.write(
+    "Ask questions about campus placements, salary trends, "
+    "branches, CGPA, internships and skills."
+)
+
+if not USE_OLLAMA:
+
+    st.info(
+        "The AI Assistant is available in the local version. "
+        "The online version does not have an AI model connected."
+    )
+
+else:
+
+    if "placement_chat" not in st.session_state:
+
+        st.session_state.placement_chat = []
+
+
+    # Display previous messages
+    for message in st.session_state.placement_chat:
+
+        with st.chat_message(message["role"]):
+
+            st.markdown(
+                message["content"]
+            )
+
+
+    question = st.chat_input(
+        "Ask a question about campus placements..."
+    )
+
+
+    if question:
+
+        st.session_state.placement_chat.append(
+            {
+                "role": "user",
+                "content": question
+            }
         )
 
-        st.dataframe(profile, width="stretch")
+        with st.chat_message("user"):
 
-        if st.button("Generate AI Student Report"):
+            st.markdown(question)
 
-            with st.spinner("AI agents are analysing the student..."):
+
+        with st.chat_message("assistant"):
+
+            with st.spinner("Analysing placement data..."):
 
                 try:
-                    report = analyse_student(selected_student)
-                    st.session_state["student_report"] = report
+
+                    answer = answer_placement_question(
+                        df,
+                        question,
+                        None
+                    )
+
+                    st.markdown(answer)
 
                 except Exception as e:
-                    st.error(f"AI report error: {e}")
 
-        if "student_report" in st.session_state:
-            st.subheader("AI-Based Student Report")
-            st.markdown(st.session_state["student_report"])
+                    answer = (
+                        "Unable to generate an answer. "
+                        f"Please check that Ollama is running. Error: {e}"
+                    )
 
-    else:
-        st.warning("No matching student found.")
+                    st.error(answer)
 
 
-# -------------------------------
+                st.session_state.placement_chat.append(
+                    {
+                        "role": "assistant",
+                        "content": answer
+                    }
+                )
+
+
+# ----------------------------------
 # FOOTER
-# -------------------------------
+# ----------------------------------
 
 st.divider()
 
 st.caption(
     "Campus Placement Data Analytics | "
-    "SQL + Machine Learning + Multi-Agent AI"
+    "SQL • Machine Learning • Data Visualization • AI Assistant"
 )
