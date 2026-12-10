@@ -1,10 +1,9 @@
+
 streamlit
 pandas
 openpyxl
+plotly
+scikit-learn
 langchain
 langgraph
 langchain-ollama
-plotly
-langchain-huggingface
-huggingface-hubpip 
-python-dotenv
