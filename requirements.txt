@@ -1,0 +1,10 @@
+streamlit
+pandas
+openpyxl
+langchain
+langgraph
+langchain-ollama
+plotly
+langchain-huggingface
+huggingface-hubpip 
+python-dotenv
