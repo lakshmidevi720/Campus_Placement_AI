@@ -35,7 +35,12 @@ def get_groq_api_key():
 def get_llm():
     """Use Ollama locally and Groq online."""
 
-    use_local_ollama = st.secrets.get("USE_OLLAMA", True)
+    setting = st.secrets.get("USE_OLLAMA", None)
+
+    if setting is None:
+        use_local_ollama = not bool(get_groq_api_key())
+    else:
+        use_local_ollama = setting
 
     if use_local_ollama:
         return ChatOllama(
