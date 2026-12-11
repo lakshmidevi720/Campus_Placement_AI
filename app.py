@@ -32,8 +32,10 @@ def get_numeric_value(value, default=0.0):
 # CONFIGURATION
 # ----------------------------------
 
-USE_OLLAMA = st.secrets.get("USE_OLLAMA", True)
 
+USE_OLLAMA = st.secrets.get("USE_OLLAMA", True)
+GROQ_API_KEY = st.secrets.get("GROQ_API_KEY", "")
+AI_ENABLED = bool(GROQ_API_KEY) or USE_OLLAMA
 st.set_page_config(
     page_title="Campus Placement Data Analytics",
     page_icon="🎓",
@@ -607,7 +609,7 @@ if search_value.strip():
 
             if st.button("Generate AI Student Report"):
 
-                if not USE_OLLAMA:
+                if not AI_ENABLED:
 
                     st.info(
                         "AI Student Report is available in the local version. "
@@ -658,7 +660,7 @@ st.write(
     "branches, CGPA, internships and skills."
 )
 
-if not USE_OLLAMA:
+if not AI_ENABLED:
 
     st.info(
         "The AI Assistant is available in the local version. "

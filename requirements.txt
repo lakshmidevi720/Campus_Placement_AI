@@ -7,3 +7,5 @@ scikit-learn
 langchain
 langgraph
 langchain-ollama
+langchain-google-genai
+langchain-groq

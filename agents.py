@@ -1,8 +1,10 @@
 
 import json
 import math
+import os
 from typing import TypedDict
 
+import streamlit as st
 from langchain_ollama import ChatOllama
 from langgraph.graph import StateGraph, END
 
@@ -16,9 +18,41 @@ class PlacementState(TypedDict):
     final_analysis: str
 
 
+def get_groq_api_key():
+    """Read Groq API key from environment or Streamlit Secrets."""
+
+    api_key = os.getenv("GROQ_API_KEY")
+
+    if not api_key:
+        try:
+            api_key = st.secrets.get("GROQ_API_KEY", "")
+        except Exception:
+            api_key = ""
+
+    return api_key
+
+
 def get_llm():
-    return ChatOllama(
-        model="llama3.2:3b",
+    """Use Ollama locally and Groq online."""
+
+    use_local_ollama = st.secrets.get("USE_OLLAMA", True)
+
+    if use_local_ollama:
+        return ChatOllama(
+            model="llama3.2:3b",
+            temperature=0.1
+        )
+
+    from langchain_groq import ChatGroq
+
+    api_key = get_groq_api_key()
+
+    if not api_key:
+        raise ValueError("GROQ_API_KEY is missing.")
+
+    return ChatGroq(
+        model="llama-3.3-70b-versatile",
+        groq_api_key=api_key,
         temperature=0.1
     )
 
@@ -36,12 +70,24 @@ def clean_value(value):
     return value
 
 
+def safe_student_data(data):
+    """Do not send student names or IDs to the cloud AI model."""
+
+    return {
+        key: value
+        for key, value in data.items()
+        if key.lower() not in ["student_name", "student_id"]
+    }
+
+
 def ask_llm(prompt, fallback):
     try:
         llm = get_llm()
         response = llm.invoke(prompt)
         return response.content
-    except Exception:
+
+    except Exception as error:
+        print(f"AI error: {error}")
         return fallback
 
 
@@ -55,19 +101,24 @@ def verify_student_data(state: PlacementState):
     }
 
     return {
-        "verified_data": json.dumps(verified, indent=2, default=str)
+        "verified_data": json.dumps(
+            verified,
+            indent=2,
+            default=str
+        )
     }
 
 
 def academic_agent(state: PlacementState):
 
     data = json.loads(state["verified_data"])
+    ai_data = safe_student_data(data)
 
     prompt = f"""
 You are an academic performance analysis agent.
 
 Analyse the following student data:
-{json.dumps(data, indent=2)}
+{json.dumps(ai_data, indent=2)}
 
 Consider:
 - CGPA
@@ -98,12 +149,13 @@ Do not claim that a factor caused placement.
 def placement_agent(state: PlacementState):
 
     data = json.loads(state["verified_data"])
+    ai_data = safe_student_data(data)
 
     prompt = f"""
 You are a campus placement analysis agent.
 
 Analyse the following student information:
-{json.dumps(data, indent=2)}
+{json.dumps(ai_data, indent=2)}
 
 Consider:
 - Branch
@@ -156,11 +208,13 @@ def salary_agent(state: PlacementState):
             )
         }
 
+    ai_data = safe_student_data(data)
+
     prompt = f"""
 You are a salary analysis agent.
 
 Student information:
-{json.dumps(data, indent=2)}
+{json.dumps(ai_data, indent=2)}
 
 The salary is recorded in LPA (Lakhs Per Annum).
 
