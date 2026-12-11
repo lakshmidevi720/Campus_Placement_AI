@@ -56,7 +56,7 @@ def get_llm():
         raise ValueError("GROQ_API_KEY is missing.")
 
     return ChatGroq(
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-120b",
         groq_api_key=api_key,
         temperature=0.1
     )

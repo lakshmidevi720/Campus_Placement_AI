@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 
 def build_placement_context(df):
@@ -152,7 +153,7 @@ Give a clear and helpful answer.
             raise ValueError("GROQ_API_KEY is missing.")
 
         llm = ChatGroq(
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             groq_api_key=groq_api_key,
             temperature=0.1
         )
